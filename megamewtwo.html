@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Mega Mewtwo Y (Lengkap)</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #333; 
+            font-family: sans-serif; 
+        }
+        canvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            color: white;
+            z-index: 100;
+            display:block;
+            font-size: 14px;
+            text-shadow: 1px 1px 2px black;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">Drag to rotate camera | Scroll to zoom</div>
+    
+    <canvas id="gl-canvas"></canvas>
+
+    <script type="module">
+    const mat4 = {
+        /**
+         * Membuat Float32Array(16) baru, diinisialisasi sebagai matriks identitas.
+         * @returns {Float32Array} Matriks identitas baru.
+         */
+        create: () => {
+            const out = new Float32Array(16);
+            out[0] = 1;
+            out[5] = 1;
+            out[10] = 1;
+            out[15] = 1;
+            return out;
+        },
+
+        /**
+         * Menyalin nilai dari satu matriks ke matriks baru.
+         * @param {Float32Array} a Matriks sumber.
+         * @returns {Float32Array} Matriks baru yang identik.
+         */
+        clone: a => new Float32Array(a),
+
+        /**
+         * Mengatur matriks 'out' menjadi matriks identitas.
+         * @param {Float32Array} out Matriks yang akan di-reset.
+         * @returns {Float32Array} Matriks 'out' (identitas).
+         */
+        identity: out => {
+            out[0] = 1; out[1] = 0; out[2] = 0; out[3] = 0;
+            out[4] = 0; out[5] = 1; out[6] = 0; out[7] = 0;
+            out[8] = 0; out[9] = 0; out[10] = 1; out[11] = 0;
+            out[12] = 0; out[13] = 0; out[14] = 0; out[15] = 1;
+            return out;
+        },
+
+        /**
+         * Melakukan transpose matriks 'a' ke 'out'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks sumber.
+         * @returns {Float32Array} Matriks 'out' (hasil transpose).
+         */
+        transpose: (out, a) => {
+            if (out === a) {
+                const a01 = a[1], a02 = a[2], a03 = a[3], a12 = a[6], a13 = a[7], a23 = a[11];
+                out[1] = a[4]; out[2] = a[8]; out[3] = a[12];
+                out[4] = a01; out[6] = a[9]; out[7] = a[13];
+                out[8] = a02; out[9] = a12; out[11] = a[14];
+                out[12] = a03; out[13] = a13; out[14] = a23;
+            } else {
+                out[0] = a[0]; out[1] = a[4]; out[2] = a[8]; out[3] = a[12];
+                out[4] = a[1]; out[5] = a[5]; out[6] = a[9]; out[7] = a[13];
+                out[8] = a[2]; out[9] = a[6]; out[10] = a[10]; out[11] = a[14];
+                out[12] = a[3]; out[13] = a[7]; out[14] = a[11]; out[15] = a[15];
+            }
+            return out;
+        },
+
+        /**
+         * Menghitung invers dari matriks 'a' ke 'out'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks sumber.
+         * @returns {Float32Array | null} Matriks 'out' (hasil invers) or null jika tidak ada invers.
+         */
+        invert: (out, a) => {
+            const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3],
+                a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7],
+                a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11],
+                a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+            const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+            const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+            const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+            const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+            let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+            if (!det) return null;
+            det = 1.0 / det;
+            out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+            out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+            out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+            out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+            out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+            out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+            out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+            out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+            out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+            out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+            out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+            out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+            out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+            out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+            out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+            out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+            return out;
+        },
+
+        /**
+         * Mengalikan matriks 'a' dan 'b', menyimpan hasil di 'out'. (out = a * b)
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks pertama.
+         * @param {Float32Array} b Matriks kedua.
+         * @returns {Float32Array} Matriks 'out'.
+         */
+        multiply: (out, a, b) => {
+            const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3],
+                a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7],
+                a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11],
+                a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+            let b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+            out[0] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+            out[1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+            out[2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+            out[3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+            
+            b0 = b[4]; b1 = b[5]; b2 = b[6]; b3 = b[7];
+            out[4] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+            out[5] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+            out[6] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+            out[7] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+            
+            b0 = b[8]; b1 = b[9]; b2 = b[10]; b3 = b[11];
+            out[8] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+            out[9] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+            out[10] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+            out[11] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+            
+            b0 = b[12]; b1 = b[13]; b2 = b[14]; b3 = b[15];
+            out[12] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+            out[13] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+            out[14] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+            out[15] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+            return out;
+        },
+
+        /**
+         * Menerapkan translasi ke matriks 'a' dengan vektor 'v', hasil di 'out'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks sumber.
+         * @param {Array<number>} v Vektor translasi [x, y, z].
+         * @returns {Float32Array} Matriks 'out'.
+         */
+        translate: (out, a, v) => {
+            const x = v[0], y = v[1], z = v[2];
+            if (a === out) {
+                out[12] = a[0] * x + a[4] * y + a[8] * z + a[12];
+                out[13] = a[1] * x + a[5] * y + a[9] * z + a[13];
+                out[14] = a[2] * x + a[6] * y + a[10] * z + a[14];
+                out[15] = a[3] * x + a[7] * y + a[11] * z + a[15];
+            } else {
+                out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; out[3] = a[3];
+                out[4] = a[4]; out[5] = a[5]; out[6] = a[6]; out[7] = a[7];
+                out[8] = a[8]; out[9] = a[9]; out[10] = a[10]; out[11] = a[11];
+                out[12] = a[0] * x + a[4] * y + a[8] * z + a[12];
+                out[13] = a[1] * x + a[5] * y + a[9] * z + a[13];
+                out[14] = a[2] * x + a[6] * y + a[10] * z + a[14];
+                out[15] = a[3] * x + a[7] * y + a[11] * z + a[15];
+            }
+            return out;
+        },
+
+        /**
+         * Menerapkan rotasi ke matriks 'a' sebesar 'rad' radian pada 'axis'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks sumber.
+         * @param {number} rad Jumlah rotasi dalam radian.
+         * @param {Array<number>} axis Sumbu rotasi [x, y, z].
+         * @returns {Float32Array | null} Matriks 'out' atau null jika axis tidak valid.
+         */
+        rotate: (out, a, rad, axis) => {
+            let x = axis[0], y = axis[1], z = axis[2];
+            let len = Math.hypot(x, y, z);
+            if (len < 0.00001) return null; // Sumbu tidak valid
+            len = 1 / len;
+            x *= len; y *= len; z *= len;
+            
+            const s = Math.sin(rad), c = Math.cos(rad), t = 1 - c;
+            const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3],
+                a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7],
+                a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+                
+            // Matriks rotasi
+            const b00 = x * x * t + c, b01 = y * x * t + z * s, b02 = z * x * t - y * s;
+            const b10 = x * y * t - z * s, b11 = y * y * t + c, b12 = z * y * t + x * s;
+            const b20 = x * z * t + y * s, b21 = y * z * t - x * s, b22 = z * z * t + c;
+
+            out[0] = a00 * b00 + a10 * b01 + a20 * b02;
+            out[1] = a01 * b00 + a11 * b01 + a21 * b02;
+            out[2] = a02 * b00 + a12 * b01 + a22 * b02;
+            out[3] = a03 * b00 + a13 * b01 + a23 * b02;
+            out[4] = a00 * b10 + a10 * b11 + a20 * b12;
+            out[5] = a01 * b10 + a11 * b11 + a21 * b12;
+            out[6] = a02 * b10 + a12 * b11 + a22 * b12;
+            out[7] = a03 * b10 + a13 * b11 + a23 * b12;
+            out[8] = a00 * b20 + a10 * b21 + a20 * b22;
+            out[9] = a01 * b20 + a11 * b21 + a21 * b22;
+            out[10] = a02 * b20 + a12 * b21 + a22 * b22;
+            out[11] = a03 * b20 + a13 * b21 + a23 * b22;
+
+            if (a !== out) { // Salin bagian translasi jika 'a' dan 'out' berbeda
+                out[12] = a[12]; out[13] = a[13]; out[14] = a[14]; out[15] = a[15];
+            }
+            return out;
+        },
+
+        /**
+         * Membuat matriks 'view' (kamera) dan menyimpannya di 'out'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Array<number>} eye Posisi kamera [x, y, z].
+         * @param {Array<number>} center Titik yang dilihat kamera [x, y, z].
+         * @param {Array<number>} up Vektor 'up' [x, y, z].
+         * @returns {Float32Array} Matriks 'out'.
+         */
+        lookAt: (out, eye, center, up) => {
+            const x0 = eye[0], y0 = eye[1], z0 = eye[2],
+                x1 = center[0], y1 = center[1], z1 = center[2],
+                x2 = up[0], y2 = up[1], z2 = up[2];
+            
+            let zx = x0 - x1, zy = y0 - y1, zz = z0 - z1;
+            let len = zx * zx + zy * zy + zz * zz;
+            if (len > 0) { len = 1 / Math.sqrt(len); zx *= len; zy *= len; zz *= len; }
+
+            let xx = y2 * zz - z2 * zy, xy = z2 * zx - x2 * zz, xz = x2 * zy - y2 * zx;
+            len = xx * xx + xy * xy + xz * xz;
+            if (len > 0) { len = 1 / Math.sqrt(len); xx *= len; xy *= len; xz *= len; }
+
+            out[0] = xx; out[1] = xy; out[2] = xz; out[3] = 0;
+            out[4] = zy * xz - zz * xy; out[5] = zz * xx - zx * xz; out[6] = zx * xy - zy * xx; out[7] = 0;
+            out[8] = zx; out[9] = zy; out[10] = zz; out[11] = 0;
+            out[12] = -(xx * x0 + xy * y0 + xz * z0);
+            out[13] = -(out[4] * x0 + out[5] * y0 + out[6] * z0);
+            out[14] = -(zx * x0 + zy * y0 + zz * z0);
+            out[15] = 1;
+            return out;
+        },
+
+        /**
+         * Membuat matriks proyeksi perspektif.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {number} fovy Field of view vertikal dalam radian.
+         * @param {number} aspect Rasio aspek (lebar / tinggi).
+         * @param {number} near Jarak near plane.
+         * @param {number} far Jarak far plane.
+         * @returns {Float32Array} Matriks 'out'.
+         */
+        perspective: (out, fovy, aspect, near, far) => {
+            const f = 1.0 / Math.tan(fovy / 2);
+            out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
+            out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
+            out[8] = 0; out[9] = 0; out[11] = -1; out[15] = 0;
+            if (far != null && far !== Infinity) {
+                const nf = 1 / (near - far);
+                out[10] = (far + near) * nf;
+                out[14] = 2 * far * near * nf;
+            } else {
+                out[10] = -1;
+                out[14] = -2 * near;
+            }
+            return out;
+        },
+
+        /**
+         * Menerapkan skala ke matriks 'a' dengan vektor 'v', hasil di 'out'.
+         * @param {Float32Array} out Matriks hasil.
+         * @param {Float32Array} a Matriks sumber.
+         * @param {Array<number>} v Vektor skala [x, y, z].
+         * @returns {Float32Array} Matriks 'out'.
+         */
+        scale: (out, a, v) => {
+            const x = v[0], y = v[1], z = v[2];
+            out[0] = a[0] * x; out[1] = a[1] * x; out[2] = a[2] * x; out[3] = a[3] * x;
+            out[4] = a[4] * y; out[5] = a[5] * y; out[6] = a[6] * y; out[7] = a[7] * y;
+            out[8] = a[8] * z; out[9] = a[9] * z; out[10] = a[10] * z; out[11] = a[11] * z;
+            out[12] = a[12]; out[13] = a[13]; out[14] = a[14]; out[15] = a[15];
+            return out;
+        }
+    };
+
+    /**
+     * Fungsi helper untuk mengubah derajat ke radian.
+     * @param {number} d Derajat.
+     * @returns {number} Radian.
+     */
+    const degToRad = (d) => d * Math.PI / 180;
+
+    class Mesh {
+        /**
+         * @param {WebGLRenderingContext} gl Konteks WebGL
+         * @param {object} geometry Objek data mentah { vertices: Float32Array, normals: Float32Array }
+         */
+        constructor(gl, geometry) {
+            if (!geometry || !geometry.vertices || !geometry.normals) {
+                console.error("Geometri tidak valid:", geometry);
+                throw new Error("Geometri harus memiliki vertices dan normals.");
+            }
+            
+            this.gl = gl;
+            this.vertexCount = geometry.vertices.length / 3;
+
+            // Buat dan isi buffer posisi
+            this.positionBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, geometry.vertices, gl.STATIC_DRAW);
+
+            // Buat dan isi buffer normal
+            this.normalBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.normalBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, geometry.normals, gl.STATIC_DRAW);
+        }
+    }
+
+    /**
+     * Kelas Renderer Utama.
+     * Bertanggung jawab atas konteks GL, Shader, dan perintah gambar.
+     */
+    class WebGLRenderer {
+        /**
+         * @param {HTMLCanvasElement} canvas Elemen canvas untuk menggambar
+         */
+        constructor(canvas) {
+            this.gl = this._initWebGL(canvas);
+            if (!this.gl) throw new Error("WebGL tidak dapat diinisialisasi.");
+            
+            // --- KODE SHADER ---
+            // Vertex Shader
+            const vsSource = `
+                attribute vec4 aVertexPosition;
+                attribute vec3 aVertexNormal;
+
+                uniform mat4 uModelViewMatrix;
+                uniform mat4 uProjectionMatrix;
+                uniform mat4 uNormalMatrix; // Untuk transformasi normal
+
+                uniform vec3 uLightDirection;
+                uniform vec3 uCameraPosition;
+
+                varying highp vec3 vNormal;
+                varying highp vec3 vSurfaceToLight;
+                varying highp vec3 vSurfaceToCamera;
+
+                void main() {
+                    gl_Position = uProjectionMatrix * uModelViewMatrix * aVertexPosition;
+                    
+                    // Hitung normal yang ditransformasi dan kirim ke fragment shader
+                    vNormal = (uNormalMatrix * vec4(aVertexNormal, 0.0)).xyz;
+                    
+                    // Kirim arah cahaya (sudah di world space)
+                    vSurfaceToLight = uLightDirection;
+                    
+                    // Kirim vektor dari permukaan ke kamera
+                    vSurfaceToCamera = normalize(uCameraPosition - (uModelViewMatrix * aVertexPosition).xyz);
+                }
+            `;
+
+            // Fragment Shader (Pencahayaan Phong)
+            const fsSource = `
+                precision mediump float;
+
+                varying highp vec3 vNormal;
+                varying highp vec3 vSurfaceToLight;
+                varying highp vec3 vSurfaceToCamera;
+
+                uniform vec3 uAmbientColor;
+                uniform vec3 uSpecularColor;
+                uniform float uShininess;
+                uniform vec3 uObjectColor; // Warna dasar objek
+
+                void main() {
+                    vec3 normal = normalize(vNormal);
+                    vec3 surfaceToLight = normalize(vSurfaceToLight);
+                    vec3 surfaceToCamera = normalize(vSurfaceToCamera);
+
+                    // Ambient
+                    vec3 ambient = uAmbientColor * uObjectColor;
+
+                    // Diffuse
+                    float light = dot(normal, surfaceToLight);
+                    vec3 diffuse = uObjectColor * max(light, 0.0);
+
+                    // Specular (Blinn-Phong)
+                    vec3 halfVector = normalize(surfaceToLight + surfaceToCamera);
+                    // FIXED: Removed extra ", 0.0"
+                    float spec = pow(max(dot(normal, halfVector), 0.0), uShininess); 
+                    vec3 specular = uSpecularColor * spec;
+
+                    gl_FragColor = vec4(ambient + diffuse + specular, 1.0);
+                }
+            `;
+            
+            this.shaderProgram = this._createShaderProgram(vsSource, fsSource);
+            
+            // Simpan lokasi atribut dan uniform untuk efisiensi
+            this.programInfo = {
+                program: this.shaderProgram,
+                attribLocations: {
+                    vertexPosition: this.gl.getAttribLocation(this.shaderProgram, 'aVertexPosition'),
+                    vertexNormal: this.gl.getAttribLocation(this.shaderProgram, 'aVertexNormal'),
+                },
+                uniformLocations: {
+                    projectionMatrix: this.gl.getUniformLocation(this.shaderProgram, 'uProjectionMatrix'),
+                    modelViewMatrix: this.gl.getUniformLocation(this.shaderProgram, 'uModelViewMatrix'),
+                    normalMatrix: this.gl.getUniformLocation(this.shaderProgram, 'uNormalMatrix'),
+                    uLightDirection: this.gl.getUniformLocation(this.shaderProgram, 'uLightDirection'),
+                    uCameraPosition: this.gl.getUniformLocation(this.shaderProgram, 'uCameraPosition'),
+                    uAmbientColor: this.gl.getUniformLocation(this.shaderProgram, 'uAmbientColor'),
+                    uSpecularColor: this.gl.getUniformLocation(this.shaderProgram, 'uSpecularColor'),
+                    uShininess: this.gl.getUniformLocation(this.shaderProgram, 'uShininess'),
+                    uObjectColor: this.gl.getUniformLocation(this.shaderProgram, 'uObjectColor'),
+                },
+            };
+        }
+        
+        /**
+         * Inisialisasi konteks WebGL.
+         * @returns {WebGLRenderingContext | null}
+         */
+        _initWebGL(canvas) {
+            const gl = canvas.getContext('webgl');
+            if (!gl) { 
+                console.error('WebGL tidak didukung di browser Anda!'); 
+                return null; 
+            }
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            gl.clearColor(0.2, 0.2, 0.2, 1.0);
+            gl.enable(gl.DEPTH_TEST); 
+            gl.enable(gl.CULL_FACE); 
+            return gl;
+        }
+
+        /**
+         * Membuat dan me-link program shader.
+         * @returns {WebGLProgram | null}
+         */
+        _createShaderProgram(vsSource, fsSource) {
+            const gl = this.gl;
+            
+            // Fungsi helper untuk mengompilasi shader
+            const loadShader = (type, source) => {
+                const shader = gl.createShader(type);
+                gl.shaderSource(shader, source);
+                gl.compileShader(shader);
+                if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                    console.error('Shader compile error:', gl.getShaderInfoLog(shader));
+                    gl.deleteShader(shader); 
+                    return null;
+                }
+                return shader;
+            };
+            
+            const vertexShader = loadShader(gl.VERTEX_SHADER, vsSource);
+            const fragmentShader = loadShader(gl.FRAGMENT_SHADER, fsSource);
+            
+            // Tambahkan pemeriksaan jika shader gagal dikompilasi
+            if (!vertexShader || !fragmentShader) {
+                 return null;
+            }
+
+            const shaderProgram = gl.createProgram();
+            gl.attachShader(shaderProgram, vertexShader);
+            gl.attachShader(shaderProgram, fragmentShader);
+            gl.linkProgram(shaderProgram);
+            
+            if (!gl.getProgramParameter(shaderProgram, gl.LINK_STATUS)) {
+                console.error('Program link error:', gl.getProgramInfoLog(shaderProgram));
+                // Hapus program jika link gagal
+                gl.deleteProgram(shaderProgram);
+                gl.deleteShader(vertexShader);
+                gl.deleteShader(fragmentShader);
+                return null;
+            }
+            // Hapus shader setelah linking berhasil (best practice)
+            gl.deleteShader(vertexShader);
+            gl.deleteShader(fragmentShader);
+            return shaderProgram;
+        }
+
+        /**
+         * Membersihkan canvas untuk frame baru.
+         */
+        clear() {
+             if (!this.programInfo.program) {
+                 console.error("Program shader tidak valid. Tidak bisa membersihkan.");
+                 return;
+             }
+            this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
+            this.gl.useProgram(this.programInfo.program); // Aktifkan program sekali per frame
+        }
+
+        /**
+         * Mengatur uniform global (yang sama untuk semua objek dalam satu frame).
+         * @param {object} uniforms - Berisi matriks dan properti pencahayaan.
+         */
+        setGlobalUniforms(uniforms) {
+            if (!this.programInfo.program) return; // Jangan lakukan apa-apa jika program tidak valid
+            const gl = this.gl;
+            const loc = this.programInfo.uniformLocations;
+            gl.uniformMatrix4fv(loc.projectionMatrix, false, uniforms.projectionMatrix);
+            gl.uniform3fv(loc.uCameraPosition, uniforms.cameraPosition);
+            gl.uniform3fv(loc.uLightDirection, uniforms.lightDirection);
+            gl.uniform3fv(loc.uAmbientColor, uniforms.ambientColor);
+            gl.uniform3fv(loc.uSpecularColor, uniforms.specularColor);
+            gl.uniform1f(loc.uShininess, uniforms.shininess);
+        }
+
+        /**
+         * Metode utama untuk menggambar satu mesh.
+         * @param {Mesh} mesh - Objek Mesh yang akan digambar.
+         * @param {Float32Array} modelViewMatrix - Matriks Model-View untuk mesh ini.
+         * @param {Float32Array} normalMatrix - Matriks Normal untuk mesh ini.
+         * @param {Array<number>} color - Array warna [R, G, B] untuk mesh ini.
+         */
+        draw(mesh, modelViewMatrix, normalMatrix, color) {
+            if (!this.programInfo.program) return; // Jangan lakukan apa-apa jika program tidak valid
+            const gl = this.gl;
+            const locs = this.programInfo;
+
+            // Set uniform spesifik model
+            gl.uniformMatrix4fv(locs.uniformLocations.modelViewMatrix, false, modelViewMatrix);
+            gl.uniformMatrix4fv(locs.uniformLocations.normalMatrix, false, normalMatrix);
+            gl.uniform3fv(locs.uniformLocations.uObjectColor, color);
+
+            // --- Bind Atribut ---
+            
+            // Bind buffer posisi
+            gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer);
+            gl.vertexAttribPointer(locs.attribLocations.vertexPosition, 3, gl.FLOAT, false, 0, 0);
+            gl.enableVertexAttribArray(locs.attribLocations.vertexPosition);
+
+            // Bind buffer normal
+            gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normalBuffer);
+            gl.vertexAttribPointer(locs.attribLocations.vertexNormal, 3, gl.FLOAT, false, 0, 0);
+            gl.enableVertexAttribArray(locs.attribLocations.vertexNormal);
+
+            // Draw!
+            gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
+        }
+    }
+
+    /**
+     * _utils (Helper Internal)
+     */
+    const _utils = {
+        normalizeVector: (v) => {
+            const len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (len < 0.00001) return [0, 0, 0];
+            return [v[0] / len, v[1] / len, v[2] / len];
+        },
+        applyTransform: (geometry, matrix) => {
+            if (!geometry || !geometry.vertices || !geometry.normals) {
+                 console.error("Geometri tidak valid untuk transformasi:", geometry);
+                 return { vertices: new Float32Array(0), normals: new Float32Array(0) };
+            }
+            const newVertices = new Float32Array(geometry.vertices.length);
+            const newNormals = new Float32Array(geometry.normals.length);
+            const normalMatrix = mat4.create();
+            mat4.invert(normalMatrix, matrix);
+            mat4.transpose(normalMatrix, normalMatrix);
+            for (let i = 0; i < geometry.vertices.length; i += 3) {
+                const v = [geometry.vertices[i], geometry.vertices[i + 1], geometry.vertices[i + 2], 1];
+                const n = [geometry.normals[i], geometry.normals[i + 1], geometry.normals[i + 2], 0];
+                const transformedV = [
+                    v[0] * matrix[0] + v[1] * matrix[4] + v[2] * matrix[8] + v[3] * matrix[12],
+                    v[0] * matrix[1] + v[1] * matrix[5] + v[2] * matrix[9] + v[3] * matrix[13],
+                    v[0] * matrix[2] + v[1] * matrix[6] + v[2] * matrix[10] + v[3] * matrix[14],
+                ];
+                newVertices[i] = transformedV[0];
+                newVertices[i + 1] = transformedV[1];
+                newVertices[i + 2] = transformedV[2];
+                const transformedN = [
+                    n[0] * normalMatrix[0] + n[1] * normalMatrix[4] + n[2] * normalMatrix[8],
+                    n[0] * normalMatrix[1] + n[1] * normalMatrix[5] + n[2] * normalMatrix[9],
+                    n[0] * normalMatrix[2] + n[1] * normalMatrix[6] + n[2] * normalMatrix[10],
+                ];
+                const normalizedN = _utils.normalizeVector(transformedN);
+                newNormals[i] = normalizedN[0];
+                newNormals[i + 1] = normalizedN[1];
+                newNormals[i + 2] = normalizedN[2];
+            }
+            return { vertices: new Float32Array(newVertices), normals: new Float32Array(newNormals) };
+        }
+    };
+
+    /**
+     * Kelas GeometryFactory.
+     */
+    class GeometryFactory {
+
+        constructor() {}
+
+        createEllipsoid(rx, ry, rz, segments, pinchFactorTop = 0, pinchFactorBottom = 0, taperFactorTop = 1.0, taperFactorBottom = 1.0) {
+            // ... (kode createEllipsoid tetap sama) ...
+            const vertices = [], normals = [], points = [];
+            for (let i = 0; i <= segments; i++) {
+                const latAngle = Math.PI * (-0.5 + i / segments);
+                const y = ry * Math.sin(latAngle);
+                const cosLat = Math.cos(latAngle);
+                const t = ry === 0 ? 0.5 : (y + ry) / (2 * ry);
+                const currentTaperScale = taperFactorBottom + (taperFactorTop - taperFactorBottom) * t;
+                const currentRx = rx * currentTaperScale;
+                const currentRz = rz * currentTaperScale;
+                const row = [];
+                for (let j = 0; j <= segments; j++) {
+                    const lonAngle = 2 * Math.PI * j / segments;
+                    let x = currentRx * Math.cos(lonAngle) * cosLat;
+                    let z = currentRz * Math.sin(lonAngle) * cosLat;
+                    if (pinchFactorTop > 0 && y > 0) {
+                        const scale = 1.0 - Math.pow(y / ry, 2) * pinchFactorTop;
+                        x *= scale; z *= scale;
+                    } else if (pinchFactorBottom > 0 && y < 0) {
+                        const scale = 1.0 - Math.pow(y / ry, 2) * pinchFactorBottom;
+                        x *= scale; z *= scale;
+                    }
+                    const nx_orig = (rx === 0) ? 0 : x / (rx * rx);
+                    const ny_orig = (ry === 0) ? Math.sign(y) : y / (ry * ry);
+                    const nz_orig = (rz === 0) ? 0 : z / (rz * rz);
+                    row.push({ pos: [x, y, z], norm: _utils.normalizeVector([nx_orig, ny_orig, nz_orig]) });
+                }
+                points.push(row);
+            }
+            for (let i = 0; i < segments; i++) {
+                for (let j = 0; j < segments; j++) {
+                    const p1 = points[i][j], p2 = points[i][j + 1], p3 = points[i + 1][j], p4 = points[i + 1][j + 1];
+                    vertices.push(...p1.pos, ...p3.pos, ...p2.pos); normals.push(...p1.norm, ...p3.norm, ...p2.norm);
+                    vertices.push(...p3.pos, ...p4.pos, ...p2.pos); normals.push(...p3.norm, ...p4.norm, ...p2.norm);
+                }
+            }
+            return { vertices: new Float32Array(vertices), normals: new Float32Array(normals) };
+        }
+
+        createSphere(radius, segments) {
+            return this.createEllipsoid(radius, radius, radius, segments, 0, 0);
+        }
+
+        createTailTipC(length, segments, numSegmentsAlongPath, baseRadius = 0.5, tipRadius = 0.2) {
+            // (Ini adalah salinan dari createHeadTail, tapi dengan titik P diubah)
+            const vertices = [], normals = [], pathPoints = [];
+            const L = length;
+
+            const p0 = [0, 0, 0];                       // Pangkal
+            const p1 = [0, 1 * L, 0 * L];          // Kontrol 1: Tarik KE ATAS & KE BELAKANG
+            const p2 = [0, -1.5 * L, -2.5 * L];         // Kontrol 2: Tarik KE BAWAH & JAUH KE BELAKANG
+            const p3 = [0, -1.0 * L, -1.8 * L];         // Ujung: Posisi akhir (di bawah dan di belakang)
+
+
+            const getRadius = t => {
+                return baseRadius + (tipRadius - baseRadius) * Math.pow(t, 0.7);
+            };
+            
+            for (let i = 0; i <= numSegmentsAlongPath; i++) {
+                const t = i / numSegmentsAlongPath, mt = 1 - t;
+                const x = mt ** 3 * p0[0] + 3 * mt ** 2 * t * p1[0] + 3 * mt * t ** 2 * p2[0] + t ** 3 * p3[0];
+                const y = mt ** 3 * p0[1] + 3 * mt ** 2 * t * p1[1] + 3 * mt * t ** 2 * p2[1] + t ** 3 * p3[1];
+                const z = mt ** 3 * p0[2] + 3 * mt ** 2 * t * p1[2] + 3 * mt * t ** 2 * p2[2] + t ** 3 * p3[2];
+                pathPoints.push([x, y, z]);
+            }
+
+            for (let i = 0; i < numSegmentsAlongPath; i++) { 
+                const pCurrent = pathPoints[i], pNext = pathPoints[i + 1];
+                const tCurrent = i / numSegmentsAlongPath, tNext = (i + 1) / numSegmentsAlongPath;
+                const currentRadius = Math.max(getRadius(tCurrent), 0.001);
+                const nextRadius = Math.max(getRadius(tNext), 0.001);
+                let directionRaw = [pNext[0] - pCurrent[0], pNext[1] - pCurrent[1], pNext[2] - pCurrent[2]];
+                if (Math.hypot(...directionRaw) < 0.00001) {
+                    if(i > 0) { const pPrev = pathPoints[i-1]; directionRaw = [pCurrent[0] - pPrev[0], pCurrent[1] - pPrev[1], pCurrent[2] - pPrev[2]]; }
+                    else { directionRaw = [0, 0, -1]; }
+                    if (Math.hypot(...directionRaw) < 0.00001) { directionRaw = [0, 0, -1]; }
+                }
+                const direction = _utils.normalizeVector(directionRaw);
+                let up = [0, 1, 0];
+                if (Math.abs(direction[1]) > 0.95) up = [1, 0, 0]; 
+                const right = _utils.normalizeVector([ direction[1] * up[2] - direction[2] * up[1], direction[2] * up[0] - direction[0] * up[2], direction[0] * up[1] - direction[1] * up[0] ]);
+                if (Math.hypot(...right) < 0.00001) {
+                     up = [1, 0, 0];
+                     right[0] = direction[1] * up[2] - direction[2] * up[1]; right[1] = direction[2] * up[0] - direction[0] * up[2]; right[2] = direction[0] * up[1] - direction[1] * up[0];
+                     const rightLen = Math.hypot(...right);
+                     if (rightLen > 0.00001) { right[0] /= rightLen; right[1] /= rightLen; right[2] /= rightLen; }
+                     else { right[0] = 1; right[1] = 0; right[2] = 0; }
+                }
+                up = _utils.normalizeVector([ right[1] * direction[2] - right[2] * direction[1], right[2] * direction[0] - right[0] * direction[2], right[0] * direction[1] - right[1] * direction[0] ]);
+                 if (Math.hypot(...up) < 0.00001) {
+                     let tempUp = Math.abs(direction[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0];
+                     right[0] = direction[1] * tempUp[2] - direction[2] * tempUp[1]; right[1] = direction[2] * tempUp[0] - direction[0] * tempUp[2]; right[2] = direction[0] * tempUp[1] - direction[1] * tempUp[0];
+                     let rightLen = Math.hypot(...right); right[0]/=rightLen; right[1]/=rightLen; right[2]/=rightLen;
+                     up[0] = right[1] * direction[2] - right[2] * direction[1]; up[1] = right[2] * direction[0] - right[0] * direction[2]; up[2] = right[0] * direction[1] - right[1] * direction[0];
+                     let upLen = Math.hypot(...up); up[0]/=upLen; up[1] /=upLen; up[2]/=upLen;
+                }
+                const currentProfile = [], nextProfile = [];
+                for (let j = 0; j <= segments; j++) {
+                    const angle = 2 * Math.PI * j / segments;
+                    const cosAngle = Math.cos(angle); const sinAngle = Math.sin(angle);
+                    const currentX = pCurrent[0] + currentRadius * (right[0] * cosAngle + up[0] * sinAngle);
+                    const currentY = pCurrent[1] + currentRadius * (right[1] * cosAngle + up[1] * sinAngle);
+                    const currentZ = pCurrent[2] + currentRadius * (right[2] * cosAngle + up[2] * sinAngle);
+                    const currentNorm = _utils.normalizeVector([currentX - pCurrent[0], currentY - pCurrent[1], currentZ - pCurrent[2]]);
+                    currentProfile.push({ pos: [currentX, currentY, currentZ], norm: currentNorm });
+                    const nextX = pNext[0] + nextRadius * (right[0] * cosAngle + up[0] * sinAngle);
+                    const nextY = pNext[1] + nextRadius * (right[1] * cosAngle + up[1] * sinAngle);
+                    const nextZ = pNext[2] + nextRadius * (right[2] * cosAngle + up[2] * sinAngle);
+                    const nextNorm = _utils.normalizeVector([nextX - pNext[0], nextY - pNext[1], nextZ - pNext[2]]);
+                    nextProfile.push({ pos: [nextX, nextY, nextZ], norm: nextNorm });
+                }
+                for (let j = 0; j < segments; j++) {
+                    const p1 = currentProfile[j], p2 = currentProfile[j + 1];
+                    const p3 = nextProfile[j], p4 = nextProfile[j + 1];
+                    vertices.push(...p1.pos, ...p3.pos, ...p2.pos); 
+                    normals.push(...p1.norm, ...p3.norm, ...p2.norm);
+                    vertices.push(...p3.pos, ...p4.pos, ...p2.pos); 
+                    normals.push(...p3.norm, ...p4.norm, ...p2.norm);
+                }
+            }
+            return { vertices: new Float32Array(vertices), normals: new Float32Array(normals) };
+        }
+        
+        createCone(radius, height, radialSegments) {
+            // ... (kode createCone tetap sama) ...
+            radialSegments = Math.floor(radialSegments) || 16;
+            const vertices = [], normals = [];
+            vertices.push(0, height, 0);
+            normals.push(0, 1, 0);
+            for (let i = 0; i <= radialSegments; i++) {
+                const angle = (i / radialSegments) * Math.PI * 2;
+                const x = radius * Math.cos(angle);
+                const z = radius * Math.sin(angle);
+                vertices.push(x, 0, z);
+                const normal = _utils.normalizeVector([x, radius * radius / height, z]);
+                normals.push(normal[0], normal[1], normal[2]);
+            }
+            const finalVertices = [], finalNormals = [];
+            for (let i = 1; i <= radialSegments; i++) {
+                const apex = 0;
+                const base1 = i;
+                const base2 = i + 1;
+                finalVertices.push(vertices[apex*3], vertices[apex*3+1], vertices[apex*3+2]);
+                finalVertices.push(vertices[base1*3], vertices[base1*3+1], vertices[base1*3+2]);
+                finalVertices.push(vertices[base2*3], vertices[base2*3+1], vertices[base2*3+2]);
+                finalNormals.push(normals[apex*3], normals[apex*3+1], normals[apex*3+2]);
+                finalNormals.push(normals[base1*3], normals[base1*3+1], normals[base1*3+2]);
+                finalNormals.push(normals[base2*3], normals[base2*3+1], normals[base2*3+2]);
+            }
+            return {
+                vertices: new Float32Array(finalVertices),
+                normals: new Float32Array(finalNormals),
+            };
+        }
+
+        createCurvedHorn(options) {
+            const {
+                length = 0.5,
+                pathSegments = 20,
+                radialSegments = 12,
+                curveAngle = 60,
+                baseRadiusX = 0.08,
+                baseRadiusZ = 0.03,
+                taper = 0.95
+            } = options;
+
+            const vertices = [];
+            const normals = [];
+            const profiles = [];
+            const curveRadius = length / degToRad(curveAngle);
+
+            for (let i = 0; i <= pathSegments; i++) {
+                const t = i / pathSegments;
+                const angle = degToRad(curveAngle) * t;
+                const centerX = 0;
+                const centerY = curveRadius * Math.sin(angle);
+                const centerZ = curveRadius * (Math.cos(angle) - 1);
+                const tangent = _utils.normalizeVector([0, Math.cos(angle), -Math.sin(angle)]);
+                let up = [0, 1, 0];
+                if (Math.abs(tangent[1]) > 0.99) up = [1, 0, 0];
+                const right = _utils.normalizeVector([
+                    tangent[1] * up[2] - tangent[2] * up[1],
+                    tangent[2] * up[0] - tangent[0] * up[2],
+                    tangent[0] * up[1] - tangent[1] * up[0]
+                ]);
+                up = _utils.normalizeVector([
+                    right[1] * tangent[2] - right[2] * tangent[1],
+                    right[2] * tangent[0] - right[0] * tangent[2],
+                    right[0] * tangent[1] - right[1] * tangent[0]
+                ]);
+                
+                const profile = [];
+                const scale = 1.0 - (t * taper);
+                const currentRadiusX = baseRadiusX * scale;
+                const currentRadiusZ = baseRadiusZ * scale;
+
+                for (let j = 0; j <= radialSegments; j++) {
+                    const radAngle = (j / radialSegments) * Math.PI * 2;
+                    const cosRad = Math.cos(radAngle);
+                    const sinRad = Math.sin(radAngle);
+                    
+                    const offsetX = currentRadiusX * cosRad * right[0] + currentRadiusZ * sinRad * up[0];
+                    const offsetY = currentRadiusX * cosRad * right[1] + currentRadiusZ * sinRad * up[1];
+                    const offsetZ = currentRadiusX * cosRad * right[2] + currentRadiusZ * sinRad * up[2];
+                    
+                    const pos = [centerX + offsetX, centerY + offsetY, centerZ + offsetZ];
+                    const norm = _utils.normalizeVector([offsetX, offsetY, offsetZ]);
+                    profile.push({ pos, norm });
+                }
+                profiles.push(profile);
+            }
+            
+            for (let i = 0; i < pathSegments; i++) {
+                for (let j = 0; j < radialSegments; j++) {
+                    const p1 = profiles[i][j];
+                    const p2 = profiles[i][j + 1];
+                    const p3 = profiles[i + 1][j];
+                    const p4 = profiles[i + 1][j + 1];
+                    
+                    vertices.push(...p1.pos, ...p3.pos, ...p2.pos);
+                    normals.push(...p1.norm, ...p3.norm, ...p2.norm);
+                    
+                    vertices.push(...p3.pos, ...p4.pos, ...p2.pos);
+                    normals.push(...p3.norm, ...p4.norm, ...p2.norm);
+                }
+            }
+            
+            return {
+                vertices: new Float32Array(vertices),
+                normals: new Float32Array(normals)
+            };
+        }
+
+
+        createHeadTail(length, segments, numSegmentsAlongPath, baseRadius = 0.5, tipRadius = 0.2) {
+            const vertices = [], normals = [], pathPoints = [];
+            const L = length;
+
+            const p0 = [0, 0, 0];                       // Pangkal
+            const p1 = [0, 0.5 * L, -0.25 * L];         // Kontrol 1: Sedikit ke atas
+            const p2 = [0, -0.5 * L, -0.75 * L];        // Kontrol 2: Sedikit ke bawah
+            const p3 = [0, 0.0, -1.0 * L];              // Ujung: Berakhir lurus ke belakang
+
+
+            const getRadius = t => {
+                return baseRadius + (tipRadius - baseRadius) * Math.pow(t, 0.7);
+            };
+            
+            for (let i = 0; i <= numSegmentsAlongPath; i++) {
+                const t = i / numSegmentsAlongPath, mt = 1 - t;
+                // Hitung titik di kurva Bezier
+                const x = mt ** 3 * p0[0] + 3 * mt ** 2 * t * p1[0] + 3 * mt * t ** 2 * p2[0] + t ** 3 * p3[0];
+                const y = mt ** 3 * p0[1] + 3 * mt ** 2 * t * p1[1] + 3 * mt * t ** 2 * p2[1] + t ** 3 * p3[1];
+                const z = mt ** 3 * p0[2] + 3 * mt ** 2 * t * p1[2] + 3 * mt * t ** 2 * p2[2] + t ** 3 * p3[2];
+                pathPoints.push([x, y, z]);
+            }
+
+            for (let i = 0; i < numSegmentsAlongPath; i++) { 
+                const pCurrent = pathPoints[i], pNext = pathPoints[i + 1];
+                const tCurrent = i / numSegmentsAlongPath, tNext = (i + 1) / numSegmentsAlongPath;
+                
+                const currentRadius = Math.max(getRadius(tCurrent), 0.001);
+                const nextRadius = Math.max(getRadius(tNext), 0.001);
+
+                let directionRaw = [pNext[0] - pCurrent[0], pNext[1] - pCurrent[1], pNext[2] - pCurrent[2]];
+                if (Math.hypot(...directionRaw) < 0.00001) {
+                    if(i > 0) {
+                        const pPrev = pathPoints[i-1];
+                        directionRaw = [pCurrent[0] - pPrev[0], pCurrent[1] - pPrev[1], pCurrent[2] - pPrev[2]];
+                    } else {
+                        directionRaw = [0, 0, -1]; 
+                    }
+                    if (Math.hypot(...directionRaw) < 0.00001) {
+                         directionRaw = [0, 0, -1];
+                    }
+                }
+                const direction = _utils.normalizeVector(directionRaw);
+                let up = [0, 1, 0];
+                if (Math.abs(direction[1]) > 0.95) up = [1, 0, 0]; 
+                const right = _utils.normalizeVector([
+                     direction[1] * up[2] - direction[2] * up[1], 
+                     direction[2] * up[0] - direction[0] * up[2], 
+                     direction[0] * up[1] - direction[1] * up[0]
+                ]);
+                if (Math.hypot(...right) < 0.00001) {
+                     up = [1, 0, 0];
+                     right[0] = direction[1] * up[2] - direction[2] * up[1];
+                     right[1] = direction[2] * up[0] - direction[0] * up[2];
+                     right[2] = direction[0] * up[1] - direction[1] * up[0];
+                     const rightLen = Math.hypot(...right);
+                     if (rightLen > 0.00001) {
+                         right[0] /= rightLen; right[1] /= rightLen; right[2] /= rightLen;
+                     } else { 
+                         right[0] = 1; right[1] = 0; right[2] = 0;
+                     }
+                }
+
+                up = _utils.normalizeVector([
+                     right[1] * direction[2] - right[2] * direction[1], 
+                     right[2] * direction[0] - right[0] * direction[2], 
+                     right[0] * direction[1] - right[1] * direction[0]
+                ]);
+                 if (Math.hypot(...up) < 0.00001) {
+                     let tempUp = Math.abs(direction[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0];
+                     right[0] = direction[1] * tempUp[2] - direction[2] * tempUp[1];
+                     right[1] = direction[2] * tempUp[0] - direction[0] * tempUp[2];
+                     right[2] = direction[0] * tempUp[1] - direction[1] * tempUp[0];
+                     let rightLen = Math.hypot(...right); right[0]/=rightLen; right[1]/=rightLen; right[2]/=rightLen;
+
+                     up[0] = right[1] * direction[2] - right[2] * direction[1];
+                     up[1] = right[2] * direction[0] - right[0] * direction[2];
+                     up[2] = right[0] * direction[1] - right[1] * direction[0];
+                     let upLen = Math.hypot(...up); up[0]/=upLen; up[1] /=upLen; up[2]/=upLen;
+                }
+
+
+                const currentProfile = [], nextProfile = [];
+                for (let j = 0; j <= segments; j++) {
+                    const angle = 2 * Math.PI * j / segments;
+                    const cosAngle = Math.cos(angle);
+                    const sinAngle = Math.sin(angle);
+                    const currentX = pCurrent[0] + currentRadius * (right[0] * cosAngle + up[0] * sinAngle);
+                    const currentY = pCurrent[1] + currentRadius * (right[1] * cosAngle + up[1] * sinAngle);
+                    const currentZ = pCurrent[2] + currentRadius * (right[2] * cosAngle + up[2] * sinAngle);
+                    const currentNorm = _utils.normalizeVector([currentX - pCurrent[0], currentY - pCurrent[1], currentZ - pCurrent[2]]);
+                    currentProfile.push({ pos: [currentX, currentY, currentZ], norm: currentNorm });
+                    const nextX = pNext[0] + nextRadius * (right[0] * cosAngle + up[0] * sinAngle);
+                    const nextY = pNext[1] + nextRadius * (right[1] * cosAngle + up[1] * sinAngle);
+                    const nextZ = pNext[2] + nextRadius * (right[2] * cosAngle + up[2] * sinAngle);
+                    const nextNorm = _utils.normalizeVector([nextX - pNext[0], nextY - pNext[1], nextZ - pNext[2]]);
+                    nextProfile.push({ pos: [nextX, nextY, nextZ], norm: nextNorm });
+                }
+                for (let j = 0; j < segments; j++) {
+                    const p1 = currentProfile[j], p2 = currentProfile[j + 1];
+                    const p3 = nextProfile[j], p4 = nextProfile[j + 1];
+                    vertices.push(...p1.pos, ...p3.pos, ...p2.pos); 
+                    normals.push(...p1.norm, ...p3.norm, ...p2.norm);
+                    vertices.push(...p3.pos, ...p4.pos, ...p2.pos); 
+                    normals.push(...p3.norm, ...p4.norm, ...p2.norm);
+                }
+            }
+            console.log(`Generated new S-curve tail with ${vertices.length / 3} vertices.`);
+            if (vertices.length === 0) {
+                console.warn("createHeadTail generated zero vertices!");
+            }
+            return { vertices: new Float32Array(vertices), normals: new Float32Array(normals) };
+        }
+
+        createMewtwoLargeHorn(outerRadius, innerRadius, radialSegments, tubularSegments, heightMultiplier = 1.0, isClosedTorus = true) {
+            const vertices = [], normals = [], points = [];
+            const radialAngleRange = isClosedTorus ? Math.PI * 2 : Math.PI;
+            const startRadialAngle = isClosedTorus ? 0 : -Math.PI / 2;
+            for (let i = 0; i <= radialSegments; i++) {
+                const u = startRadialAngle + (i / radialSegments) * radialAngleRange;
+                const cosU = Math.cos(u), sinU = Math.sin(u);
+                for (let j = 0; j <= tubularSegments; j++) {
+                    const v = j / tubularSegments * Math.PI * 2;
+                    const cosV = Math.cos(v), sinV = Math.sin(v);
+                    const currentOuterRadius = outerRadius * (1.0 - 0.2 * Math.abs(Math.sin(u / 2)));
+                    const currentInnerRadius = innerRadius * (1.0 - 0.2 * Math.abs(Math.sin(u / 2)));
+                    const x = (currentOuterRadius + currentInnerRadius * cosV) * cosU;
+                    const y = innerRadius * sinV * heightMultiplier;
+                    const z = (currentOuterRadius + currentInnerRadius * cosV) * sinU;
+                    const center_x = currentOuterRadius * cosU, center_z = currentOuterRadius * sinU;
+                    const norm = _utils.normalizeVector([x - center_x, y / heightMultiplier, z - center_z]);
+                    points.push({ pos: [x, y, z], norm: norm });
+                }
+            }
+            for (let i = 0; i < radialSegments; i++) {
+                for (let j = 0; j < tubularSegments; j++) {
+                    const a = i * (tubularSegments + 1) + j;
+                    const b = (i + 1) * (tubularSegments + 1) + j;
+                    const c = (i + 1) * (tubularSegments + 1) + j + 1;
+                    const d = i * (tubularSegments + 1) + j + 1;
+                    if (c >= points.length || d >= points.length || b >= points.length || a >= points.length) continue;
+                    const p1 = points[a], p2 = points[b], p3 = points[d], p4 = points[c];
+                    vertices.push(...p1.pos, ...p2.pos, ...p3.pos); normals.push(...p1.norm, ...p2.norm, ...p3.norm);
+                    vertices.push(...p2.pos, ...p4.pos, ...p3.pos); normals.push(...p2.norm, ...p4.norm, ...p3.norm);
+                }
+            }
+            return { vertices: new Float32Array(vertices), normals: new Float32Array(normals) };
+        }
+
+        /**
+         * Creates Mewtwo's hand with configurable transforms for each finger.
+         * Applies different rotation order based on hand.
+         * @param {number} segments Number of finger segments.
+         * @param {object} [fingerTransforms={}] Object containing transforms for f1, f2, f3.
+         * Each finger object can have:
+         * - scale: [scaleX, scaleY, scaleZ] (optional, default [1,1,1])
+         * - rotation: [rotX_deg, rotY_deg, rotZ_deg] (optional, default [0,0,0])
+         * - position: [posX, posY, posZ] (optional, overrides default position) // <-- Ditambahkan
+         * @param {boolean} [isLeftHand=true] Flag to indicate if it's the left hand.
+         */
+        createMewtwoHand(segments) {
+            // Only create the geometry for one finger
+            const fingerGeomData = this.createEllipsoid(0.04, 0.04, 0.09, segments, 0, 0.3);
+            console.log("Created single finger geometry.");
+            // Return just the raw vertex/normal data
+            return {
+                vertices: fingerGeomData.vertices,
+                normals: fingerGeomData.normals
+            };
+        }
+
+        /**
+         * Creates geometry for a single Mewtwo toe.
+         * @param {number} segments Detail level.
+         * @returns {object} Geometry data { vertices: Float32Array, normals: Float32Array }
+         */
+        createMewtwoToe(segments) {
+
+        // 1. Tentukan parameter bentuk "vertikal" - Dibuat lebih gemuk/bulat
+        const toeWidth = 0.08;  // Lebar (X) - diperbesar dari 0.06
+        const toeLength = 0.09; // Panjang (Y) - diperkecil dari 0.11
+        const toeThick = 0.08;  // Ketebalan (Z) - diperbesar dari 0.06
+        
+        // 2. Buat ellipsoid vertikal
+        // PinchFactorBottom dikurangi agar pangkal lebih tebal
+        const toeGeomDataVertical = this.createEllipsoid(
+            toeWidth, 
+            toeLength, 
+            toeThick, 
+            segments, 
+            0.0,  // pinchFactorTop (bulat di ujung)
+            0.4   // pinchFactorBottom (dikurangi dari 0.8 agar tidak terlalu runcing di pangkal)
+        );
+
+        // 3. Buat matriks rotasi (Ini sudah benar)
+        // Kita perlu memutarnya -90 derajat pada sumbu X
+        const transform = mat4.create();
+        mat4.rotate(transform, transform, degToRad(-90), [1, 0, 0]);
+
+        // 4. Terapkan rotasi ke geometri
+        const toeGeomDataFinal = _utils.applyTransform(toeGeomDataVertical, transform);
+
+        console.log("Created new bulbous toe geometry.");
+        return {
+            vertices: toeGeomDataFinal.vertices,
+            normals: toeGeomDataFinal.normals
+        };
+    }
+
+        createTorus(outerRadius, innerRadius, radialSegments, tubularSegments) {
+            const vertices = [], normals = [];
+            for (let i = 0; i <= radialSegments; i++) {
+                const u = i / radialSegments * Math.PI * 2, cosU = Math.cos(u), sinU = Math.sin(u);
+                for (let j = 0; j <= tubularSegments; j++) {
+                    const v = j / tubularSegments * Math.PI * 2, cosV = Math.cos(v), sinV = Math.sin(v);
+                    const x = (outerRadius + innerRadius * cosV) * cosU, y = innerRadius * sinV, z = (outerRadius + innerRadius * cosV) * sinU;
+                    const center_x = outerRadius * cosU, center_z = outerRadius * sinU;
+                    const norm = _utils.normalizeVector([x - center_x, y, z - center_z]);
+                    vertices.push(x, y, z); normals.push(norm[0], norm[1], norm[2]);
+                }
+            }
+            const finalVertices = [], finalNormals = [];
+            for (let i = 0; i < radialSegments; i++) {
+                for (let j = 0; j < tubularSegments; j++) {
+                    const a = i * (tubularSegments + 1) + j, b = (i + 1) * (tubularSegments + 1) + j;
+                    const c = (i + 1) * (tubularSegments + 1) + j + 1, d = i * (tubularSegments + 1) + j + 1;
+                    if (a*3+2 >= vertices.length || b*3+2 >= vertices.length || c*3+2 >= vertices.length || d*3+2 >= vertices.length) continue;
+                    const points = [a, b, d, b, c, d];
+                    for (const p of points) {
+                        finalVertices.push(vertices[p * 3], vertices[p * 3 + 1], vertices[p * 3 + 2]);
+                        finalNormals.push(normals[p * 3], normals[p * 3 + 1], normals[p * 3 + 2]);
+                    }
+                }
+            }
+            return { vertices: new Float32Array(finalVertices), normals: new Float32Array(finalNormals) };
+        }
+    }
+
+
+    const MEWTWO_BODY_COLOR = [0.95, 0.95, 0.98];
+    const MEWTWO_BODY_COLOR2 = [0.8, 0.2, 1.0];
+    const MEWTWO_TAIL_COLOR = [0.8, 0.2, 1.0]; 
+    const EYE_COLOR = [0.8, 0.1, 0.1];
+    const PUPIL_COLOR = [0.0, 0.0, 0.0];
+
+    class MewtwoModel {
+        constructor(gl, geometryFactory) {
+            this.gl = gl;
+            this.parts = {};
+            
+            this.leftHandTransforms = {
+                f1: { // Jari Kiri Atas (Top-Left)
+                    position: [-0.04, 0.06, -0.-0.083],   
+                    rotation: [10, -5, 0],         
+                    scale: [0.3, 1.0, 0.3]         
+                },
+                f2: { // Jari Kanan Atas (Top-Right)
+                    position: [0.035, 0.06, -0.083],   
+                    rotation: [10, 5, 0],         
+                    scale: [0.3, 1.0, 0.3]         
+                },
+                f3: { // Jari Bawah (Thumb)
+                    position: [0.0, 0.036, 0],  
+                    rotation: [15, 0, 0],         
+                    scale: [0.3, 1.0, 0.3]         
+                }
+            };
+
+            this.rightHandTransforms = {
+                 f1: { // Jari Kiri Atas (dari perspektif tangan kanan)
+                    position: [-0.04, 0.06, -0.083],   
+                    rotation: [10, 5, 0],         
+                    scale: [0.3, 1.0, 0.3]         
+                },
+                f2: { // Jari Kanan Atas (dari perspektif tangan kanan)
+                    position: [0.035, 0.06, -0.083],   
+                    rotation: [10, -5, 0],       
+                    scale: [0.3, 1.0, 0.3]         
+                },
+                f3: { // Jari Bawah (Thumb)
+                    position: [0.0, 0.036, 0],  
+                    rotation: [15, 0, 0],         
+                    scale: [0.3, 1.0, 0.3]         
+                }
+                
+            };
+
+
+            this.leftFootTransforms = {
+                t1: { // Jari tengah depan
+                    position: [0.0, -0.01, 0.06],  
+                    rotation: [0, 0, 0],         
+                    scale: [0.4, 0.8, 0.4]      
+                },
+                t2: { // Jari samping kiri (luar)
+                    position: [-0.045, -0.01, 0.035], 
+                    rotation: [0, 20, 0],          
+                    scale: [0.35, 0.7, 0.35]     
+                },
+                t3: { // Jari samping kanan (dalam)
+                    position: [0.045, -0.01, 0.035],  
+                    rotation: [0, -20, 0],       
+                    scale: [0.35, 0.7, 0.35]     
+                }
+            };
+            
+            this.rightFootTransforms = {
+                t1: { // Jari tengah depan
+                    position: [0.0, -0.01, 0.06], 
+                    rotation: [0, 0, 0], 
+                    scale: [0.4, 0.8, 0.4]        
+                },
+                t2: { // Jari samping kiri (dalam)
+                    position: [-0.045, -0.01, 0.035], 
+                    rotation: [0, 20, 0],          
+                    scale: [0.35, 0.7, 0.35]        
+                },
+                t3: { // Jari samping kanan (luar)
+                    position: [0.045, -0.01, 0.035], 
+                    rotation: [0, -20, 0],          
+                    scale: [0.35, 0.7, 0.35]        
+                }
+            };
+
+            this._load(geometryFactory);
+        }
+
+        _load(factory) {
+            const headScaleFactor = 0.5;
+            const hornOptions = {
+                length: 0.3375,
+                pathSegments: 20,
+                radialSegments: 12,
+                curveAngle: 70,
+                baseRadiusX: 0.06,
+                baseRadiusZ: 0.03,
+                taper: 0.98
+            };
+
+            this.parts = {
+                kepala: new Mesh(this.gl, factory.createEllipsoid(0.21, 0.25, 0.21, 48, 0.0, 0.6)),
+                tandukBelakangLingkaran: new Mesh(this.gl, factory.createMewtwoLargeHorn(0.55 * headScaleFactor, 0.06 * headScaleFactor, 32, 24, 1.2, true)),
+                tandukDepanKiri: new Mesh(this.gl, factory.createCurvedHorn(hornOptions)),
+                tandukDepanKanan: new Mesh(this.gl, factory.createCurvedHorn(hornOptions)),
+                mataKiri: new Mesh(this.gl, factory.createEllipsoid(0.18 * headScaleFactor, 0.04 * headScaleFactor, 0.01 * headScaleFactor, 24)),
+                mataKanan: new Mesh(this.gl, factory.createEllipsoid(0.18 * headScaleFactor, 0.04 * headScaleFactor, 0.01 * headScaleFactor, 24)),
+                pupilKiri: new Mesh(this.gl, factory.createEllipsoid(0.05 * headScaleFactor, 0.01 * headScaleFactor, 0.01 * headScaleFactor, 24)),
+                pupilKanan: new Mesh(this.gl, factory.createEllipsoid(0.05 * headScaleFactor, 0.01 * headScaleFactor, 0.01 * headScaleFactor, 24)),
+                leher: new Mesh(this.gl, factory.createEllipsoid(0.06, 0.04, 0.06, 24)),
+                dada: new Mesh(this.gl, factory.createEllipsoid(0.14, 0.25, 0.11, 48, 0.2, 0)),
+                perut: new Mesh(this.gl, factory.createEllipsoid(0.11, 0.20, 0.09, 32)),
+                pinggang: new Mesh(this.gl, factory.createEllipsoid(0.08, 0.08, 0.08, 32)),
+                bahuKiri: new Mesh(this.gl, factory.createSphere(0.04, 24)),
+                bahuKanan: new Mesh(this.gl, factory.createSphere(0.04, 24)),
+                lenganAtas: new Mesh(this.gl, factory.createEllipsoid(0.0675, 0.30, 0.0675, 24)),
+                lenganBawah: new Mesh(this.gl, factory.createEllipsoid(0.05625, 0.26, 0.05625, 24, 0, 0, 1.0, 0.833)),
+                paha: new Mesh(this.gl, factory.createEllipsoid(0.1125, 0.24, 0.1125, 32, 0.7, 0)),
+                betis: new Mesh(this.gl, factory.createEllipsoid(0.05, 0.38, 0.05, 24)),
+                jari: new Mesh(this.gl, factory.createMewtwoHand(16)),
+                jariKaki: new Mesh(this.gl, factory.createMewtwoToe(16)), 
+                ekor: new Mesh(this.gl, factory.createHeadTail(2.5, 32, 128, 0.21, 0.02)), 
+                ekorUjung: new Mesh(this.gl, factory.createEllipsoid(0.15, 0.02, 0.08, 24)),
+            };
+            console.log("Model loaded with separate finger geometry and transforms.");
+        }
+
+        draw(renderer, viewMatrix, now) {
+
+            const drawPart = (mesh, transform, color) => {
+                if (!mesh) return;
+                const modelViewMatrix = mat4.create();
+                mat4.multiply(modelViewMatrix, viewMatrix, transform);
+                const normalMatrix = mat4.create();
+                mat4.invert(normalMatrix, modelViewMatrix);
+                mat4.transpose(normalMatrix, normalMatrix);
+                renderer.draw(mesh, modelViewMatrix, normalMatrix, color);
+            };
+
+            const floatOffset = Math.sin(now * 0.001) * 0.1;
+            const mewtwoModelTransform = mat4.create();
+            mat4.translate(mewtwoModelTransform, mewtwoModelTransform, [0, 0.8 + floatOffset, 0]);
+
+            // Draw Body
+            const waistTransform = mat4.clone(mewtwoModelTransform); drawPart(this.parts.pinggang, waistTransform, MEWTWO_BODY_COLOR);
+            const perutTransform = mat4.clone(waistTransform); mat4.translate(perutTransform, perutTransform, [0.0, 0.14, 0.01]); mat4.rotate(perutTransform, perutTransform, degToRad(-5), [1, 0, 0]); drawPart(this.parts.perut, perutTransform, MEWTWO_BODY_COLOR);
+            const chestTransform = mat4.clone(perutTransform); mat4.translate(chestTransform, chestTransform, [0.0, 0.225, -0.01]); drawPart(this.parts.dada, chestTransform, MEWTWO_BODY_COLOR);
+
+            // Draw Head and its parts
+            const neckTransform = mat4.clone(chestTransform); mat4.translate(neckTransform, neckTransform, [0.0, 0.145, 0.0]); drawPart(this.parts.leher, neckTransform, MEWTWO_BODY_COLOR);
+            const headTransformMewtwo = mat4.clone(neckTransform); mat4.translate(headTransformMewtwo, headTransformMewtwo, [0.0, 0.145, 0.03]); mat4.rotate(headTransformMewtwo, headTransformMewtwo, degToRad(-10), [1, 0, 0]); drawPart(this.parts.kepala, headTransformMewtwo, MEWTWO_BODY_COLOR);
+
+            // --- DRAW TAIL WITH SWAY ANIMATION ---
+            const tailTransformMewtwo = mat4.clone(headTransformMewtwo);
+            mat4.translate(tailTransformMewtwo, tailTransformMewtwo, [0.0, 0.0, -0.05]);
+            mat4.rotate(tailTransformMewtwo, tailTransformMewtwo, degToRad(-27), [1, 0, 0]);
+            const tailSway = Math.sin(now * 0.002) * 0.2;
+            mat4.rotate(tailTransformMewtwo, tailTransformMewtwo, tailSway, [0, 1, 0]);
+            drawPart(this.parts.ekor, tailTransformMewtwo, MEWTWO_TAIL_COLOR); 
+            const tailTipTransform = mat4.clone(tailTransformMewtwo);
+            mat4.translate(tailTipTransform, tailTipTransform, [-0.01, -0.1, -2.32]); 
+            mat4.rotate(tailTipTransform, tailTipTransform, degToRad(140), [1, 1, -0.5]); 
+            mat4.scale(tailTipTransform, tailTipTransform, [1.6, 1.6, 1.6]); 
+            drawPart(this.parts.ekorUjung, tailTipTransform, MEWTWO_TAIL_COLOR); 
+
+            // Draw Horns & Eyes
+            const tandukBelakangLingkaran = mat4.clone(headTransformMewtwo); mat4.translate(tandukBelakangLingkaran, tandukBelakangLingkaran, [0.0, 0.22, -0.05]); mat4.rotate(tandukBelakangLingkaran, tandukBelakangLingkaran, degToRad(90), [1, 0, 0]); mat4.rotate(tandukBelakangLingkaran, tandukBelakangLingkaran, degToRad(180), [0, 0, 1]); drawPart(this.parts.tandukBelakangLingkaran, tandukBelakangLingkaran, MEWTWO_BODY_COLOR);
+            const tandukKiriTransform = mat4.clone(headTransformMewtwo); mat4.translate(tandukKiriTransform, tandukKiriTransform, [-0.12, 0.05, 0.08]); mat4.rotate(tandukKiriTransform, tandukKiriTransform, degToRad(-25), [0, 1, 0]); mat4.rotate(tandukKiriTransform, tandukKiriTransform, degToRad(45), [1, 0, 0]); mat4.rotate(tandukKiriTransform, tandukKiriTransform, degToRad(-10), [0, 0, 1]); drawPart(this.parts.tandukDepanKiri, tandukKiriTransform, MEWTWO_BODY_COLOR);
+            const tandukKananTransform = mat4.clone(headTransformMewtwo); mat4.translate(tandukKananTransform, tandukKananTransform, [0.12, 0.05, 0.08]); mat4.rotate(tandukKananTransform, tandukKananTransform, degToRad(25), [0, 1, 0]); mat4.rotate(tandukKananTransform, tandukKananTransform, degToRad(45), [1, 0, 0]); mat4.rotate(tandukKananTransform, tandukKananTransform, degToRad(10), [0, 0, 1]); drawPart(this.parts.tandukDepanKanan, tandukKananTransform, MEWTWO_BODY_COLOR);
+            const mataKiriTransform = mat4.clone(headTransformMewtwo); mat4.translate(mataKiriTransform, mataKiriTransform, [-0.12, -0.05, 0.18]); mat4.rotate(mataKiriTransform, mataKiriTransform, degToRad(10), [0, 1, 0]); mat4.rotate(mataKiriTransform, mataKiriTransform, degToRad(5), [1, 0, 0]); mat4.rotate(mataKiriTransform, mataKiriTransform, degToRad(-15), [0, 0, 1]); drawPart(this.parts.mataKiri, mataKiriTransform, EYE_COLOR); const pupilKiriTransform = mat4.clone(mataKiriTransform); mat4.translate(pupilKiriTransform, pupilKiriTransform, [0, 0, 0.005]); drawPart(this.parts.pupilKiri, pupilKiriTransform, PUPIL_COLOR);
+            const mataKananTransform = mat4.clone(headTransformMewtwo); mat4.translate(mataKananTransform, mataKananTransform, [0.12, -0.05, 0.18]); mat4.rotate(mataKananTransform, mataKananTransform, degToRad(-10), [0, 1, 0]); mat4.rotate(mataKananTransform, mataKananTransform, degToRad(5), [1, 0, 0]); mat4.rotate(mataKananTransform, mataKananTransform, degToRad(15), [0, 0, 1]); drawPart(this.parts.mataKanan, mataKananTransform, EYE_COLOR); const pupilKananTransform = mat4.clone(mataKananTransform); mat4.translate(pupilKananTransform, pupilKananTransform, [0, 0, 0.005]); drawPart(this.parts.pupilKanan, pupilKananTransform, PUPIL_COLOR);
+
+            // Draw Arms (Upper and Lower)
+            const leftShoulder = mat4.clone(chestTransform); mat4.translate(leftShoulder, leftShoulder, [-0.09, 0.1, 0.0]); drawPart(this.parts.bahuKiri, leftShoulder, MEWTWO_BODY_COLOR);
+            const leftUpperArm = mat4.clone(leftShoulder); mat4.translate(leftUpperArm, leftUpperArm, [0, -0.05, 0.0]); mat4.rotate(leftUpperArm, leftUpperArm, degToRad(10), [1, 0, 0]); mat4.rotate(leftUpperArm, leftUpperArm, degToRad(-30), [0, 0, 1]); drawPart(this.parts.lenganAtas, leftUpperArm, MEWTWO_BODY_COLOR);
+            const leftLowerArm = mat4.clone(leftUpperArm); mat4.translate(leftLowerArm, leftLowerArm, [-0.1, -0.2, 0.23]); mat4.rotate(leftLowerArm, leftLowerArm, degToRad(-120), [1, 0.3, 0]); mat4.scale(leftLowerArm, leftLowerArm, [2, 1, 2]); drawPart(this.parts.lenganBawah, leftLowerArm, MEWTWO_BODY_COLOR);
+
+            const rightShoulder = mat4.clone(chestTransform); mat4.translate(rightShoulder, rightShoulder, [0.09, 0.1, 0.0]); drawPart(this.parts.bahuKanan, rightShoulder, MEWTWO_BODY_COLOR);
+            const rightUpperArm = mat4.clone(rightShoulder); mat4.translate(rightUpperArm, rightUpperArm, [0, -0.05, 0.0]); mat4.rotate(rightUpperArm, rightUpperArm, degToRad(10), [1, 0, 0]); mat4.rotate(rightUpperArm, rightUpperArm, degToRad(30), [0, 0, 1]); drawPart(this.parts.lenganAtas, rightUpperArm, MEWTWO_BODY_COLOR);
+            const rightLowerArm = mat4.clone(rightUpperArm); mat4.translate(rightLowerArm, rightLowerArm, [0.12, -0.2, 0.2]); mat4.rotate(rightLowerArm, rightLowerArm, degToRad(-120), [1,-0.3, 0]); mat4.scale(rightLowerArm, rightLowerArm, [2, 1, 2]); drawPart(this.parts.lenganBawah, rightLowerArm, MEWTWO_BODY_COLOR);
+
+
+            // --- DRAW FINGERS INDIVIDUALLY ---
+            const fingerMesh = this.parts.jari; 
+            const leftHandBaseTransform = mat4.clone(leftLowerArm);
+            mat4.translate(leftHandBaseTransform, leftHandBaseTransform, [0.0, -0.23, -0.02]); 
+            mat4.rotate(leftHandBaseTransform, leftHandBaseTransform, degToRad(90), [1, 0, 0]); 
+            mat4.rotate(leftHandBaseTransform, leftHandBaseTransform, degToRad(-15), [0, 0, 1]); 
+
+            for (const fingerKey in this.leftHandTransforms) {
+                const transforms = this.leftHandTransforms[fingerKey];
+                const fingerMatrix = mat4.clone(leftHandBaseTransform); 
+                mat4.translate(fingerMatrix, fingerMatrix, transforms.position);
+                if (transforms.rotation[2] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[2]), [0, 0, 1]);
+                if (transforms.rotation[1] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[1]), [0, 1, 0]);
+                if (transforms.rotation[0] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[0]), [1, 0, 0]);
+                mat4.scale(fingerMatrix, fingerMatrix, transforms.scale);
+                drawPart(fingerMesh, fingerMatrix, MEWTWO_BODY_COLOR2); 
+            }
+
+            const rightHandBaseTransform = mat4.clone(rightLowerArm);
+            mat4.translate(rightHandBaseTransform, rightHandBaseTransform, [0.0, -0.23, -0.02]); 
+            mat4.rotate(rightHandBaseTransform, rightHandBaseTransform, degToRad(90), [1, 0, 0]); 
+            mat4.rotate(rightHandBaseTransform, rightHandBaseTransform, degToRad(15), [0, 0, 1]); 
+
+            for (const fingerKey in this.rightHandTransforms) {
+                const transforms = this.rightHandTransforms[fingerKey];
+                const fingerMatrix = mat4.clone(rightHandBaseTransform); 
+                mat4.translate(fingerMatrix, fingerMatrix, transforms.position);
+                if (transforms.rotation[0] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[0]), [1, 0, 0]);
+                if (transforms.rotation[1] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[1]), [0, 1, 0]);
+                if (transforms.rotation[2] !== 0) mat4.rotate(fingerMatrix, fingerMatrix, degToRad(transforms.rotation[2]), [0, 0, 1]);
+                mat4.scale(fingerMatrix, fingerMatrix, transforms.scale);
+                drawPart(fingerMesh, fingerMatrix, MEWTWO_BODY_COLOR2); 
+            }
+  
+            // Draw Legs - Ensure body color for feet
+            const leftThigh = mat4.clone(waistTransform); mat4.translate(leftThigh, leftThigh, [-0.15, -0.05, 0.0]); mat4.rotate(leftThigh, leftThigh, degToRad(10), [1,0,0]); drawPart(this.parts.paha, leftThigh, MEWTWO_BODY_COLOR);
+            
+            const leftCalf = mat4.clone(leftThigh); 
+            mat4.translate(leftCalf, leftCalf, [-0, -0.5, -0.1]); 
+            mat4.rotate(leftCalf, leftCalf, degToRad(0), [0,0,1]); 
+            mat4.rotate(leftCalf, leftCalf, degToRad(15), [1,0,0]); 
+            mat4.scale(leftCalf, leftCalf, [2, 1.0, 2]); // <- Skala betis
+            drawPart(this.parts.betis, leftCalf, MEWTWO_BODY_COLOR);
+            
+            const rightThigh = mat4.clone(waistTransform); mat4.translate(rightThigh, rightThigh, [0.15, -0.05, 0.0]); mat4.rotate(rightThigh, rightThigh, degToRad(10), [1,0,0]); drawPart(this.parts.paha, rightThigh, MEWTWO_BODY_COLOR);
+            
+            const rightCalf = mat4.clone(rightThigh); 
+            mat4.translate(rightCalf, rightCalf, [-0, -0.5, -0.1]); 
+            mat4.rotate(rightCalf, rightCalf, degToRad(0), [0,0,1]); 
+            mat4.rotate(rightCalf, rightCalf, degToRad(15), [1,0,0]); 
+            mat4.scale(rightCalf, rightCalf, [2, 1.0, 2]); // <- Skala betis
+            drawPart(this.parts.betis, rightCalf, MEWTWO_BODY_COLOR);
+
+            const toeMesh = this.parts.jariKaki; // Ambil mesh jari kaki
+            if (toeMesh) { // Pastikan mesh jari kaki ada
+
+                // Hitung Transformasi Dasar 'Pergelangan Kaki' Kiri
+                const leftFootBaseTransform = mat4.clone(leftCalf);
+                mat4.translate(leftFootBaseTransform, leftFootBaseTransform, [0.0, -0.38, 0.0]);
+                mat4.rotate(leftFootBaseTransform, leftFootBaseTransform, degToRad(-15), [1, 0, 0]); 
+
+                // Gambar Jari Kaki Kiri
+                for (const toeKey in this.leftFootTransforms) {
+                    const transforms = this.leftFootTransforms[toeKey];
+                    const toeMatrix = mat4.clone(leftFootBaseTransform); 
+
+                    // Terapkan transformasi spesifik jari kaki
+                    mat4.translate(toeMatrix, toeMatrix, transforms.position);
+                    if (transforms.rotation[0] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[0]), [1, 0, 0]);
+                    if (transforms.rotation[1] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[1]), [0, 1, 0]);
+                    if (transforms.rotation[2] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[2]), [0, 0, 1]);
+                    mat4.scale(toeMatrix, toeMatrix, transforms.scale);
+
+                    drawPart(toeMesh, toeMatrix, MEWTWO_BODY_COLOR2); // Gambar jari kaki ini
+                }
+
+                // Hitung Transformasi Dasar 'Pergelangan Kaki' Kanan
+                const rightFootBaseTransform = mat4.clone(rightCalf);
+                mat4.translate(rightFootBaseTransform, rightFootBaseTransform, [0.0, -0.38, 0.0]);
+                mat4.rotate(rightFootBaseTransform, rightFootBaseTransform, degToRad(-15), [1, 0, 0]);
+
+                // Gambar Jari Kaki Kanan
+                for (const toeKey in this.rightFootTransforms) {
+                    const transforms = this.rightFootTransforms[toeKey];
+                    const toeMatrix = mat4.clone(rightFootBaseTransform); 
+
+                    // Terapkan transformasi spesifik jari kaki
+                    mat4.translate(toeMatrix, toeMatrix, transforms.position);
+                    if (transforms.rotation[0] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[0]), [1, 0, 0]);
+                    if (transforms.rotation[1] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[1]), [0, 1, 0]);
+                    if (transforms.rotation[2] !== 0) mat4.rotate(toeMatrix, toeMatrix, degToRad(transforms.rotation[2]), [0, 0, 1]);
+                    mat4.scale(toeMatrix, toeMatrix, transforms.scale);
+
+                    drawPart(toeMesh, toeMatrix, MEWTWO_BODY_COLOR2); // Gambar jari kaki ini
+                }
+            }
+
+
+        } 
+    } 
+
+
+
+    /**
+     * Kelas Aplikasi Utama.
+     * Menjalankan aplikasi, mengelola state (kamera), dan render loop.
+     */
+    class Application {
+        constructor(canvasId) {
+            this.canvas = document.getElementById(canvasId);
+            if (!this.canvas) {
+                throw new Error(`Canvas dengan id '${canvasId}' tidak ditemukan.`);
+            }
+            this.canvas.width = window.innerWidth;
+            this.canvas.height = window.innerHeight;
+
+            // --- Inisialisasi Kelas Inti ---
+            this.renderer = new WebGLRenderer(this.canvas);
+             // Tambahkan pemeriksaan apakah renderer.programInfo.program valid
+             if (!this.renderer.programInfo.program) {
+                 throw new Error("Gagal membuat program shader. Periksa konsol untuk detail error shader.");
+             }
+            const factory = new GeometryFactory(); 
+            this.model = new MewtwoModel(this.renderer.gl, factory);
+            
+            // --- State Aplikasi ---
+            this.camera = {
+                azimuth: Math.PI / 2,
+                elevation: 0.3,
+                distance: 8.0,
+                isDragging: false,
+                lastMouseX: 0,
+                lastMouseY: 0
+            };
+            
+            this.light = {
+                direction: this._normalizeVector([0.5, 1.0, 0.75]),
+                ambientColor: [0.6, 0.6, 0.6],
+                specularColor: [0.3, 0.3, 0.3],
+                shininess: 30.0
+            };
+            
+            this._setupEventListeners();
+        }
+        
+        _normalizeVector(v) {
+            const len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (len < 0.00001) return [0, 0, 0];
+            return [v[0] / len, v[1] / len, v[2] / len];
+        }
+
+        _setupEventListeners() {
+            this.canvas.onmousedown = (e) => {
+                if (e.target.id !== 'gl-canvas') return;
+                this.camera.isDragging = true;
+                this.camera.lastMouseX = e.clientX;
+                this.camera.lastMouseY = e.clientY;
+            };
+            
+            this.canvas.onmouseup = () => this.camera.isDragging = false;
+            this.canvas.onmouseout = () => this.camera.isDragging = false;
+            
+            this.canvas.onmousemove = (e) => {
+                if (!this.camera.isDragging) return;
+                const dx = e.clientX - this.camera.lastMouseX;
+                const dy = e.clientY - this.camera.lastMouseY;
+                
+                this.camera.azimuth += dx * 0.005;
+                this.camera.elevation += dy * 0.005;
+                
+                this.camera.elevation = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, this.camera.elevation));
+                
+                this.camera.lastMouseX = e.clientX;
+                this.camera.lastMouseY = e.clientY;
+            };
+            
+            this.canvas.onwheel = (e) => {
+                e.preventDefault();
+                this.camera.distance += e.deltaY * 0.02;
+                this.camera.distance = Math.max(3.0, Math.min(50.0, this.camera.distance));
+            };
+        }
+
+        run() {
+            requestAnimationFrame((now) => this.render(now));
+        }
+
+        /**
+         * @param {number} now Waktu saat ini (diberikan oleh requestAnimationFrame)
+         */
+        render(now) {
+            this.renderer.clear();
+
+            const projectionMatrix = mat4.create();
+            mat4.perspective(projectionMatrix, 
+                degToRad(45), 
+                this.canvas.clientWidth / this.canvas.clientHeight, 
+                0.1, 
+                200.0 
+            );
+            
+            const cam = this.camera;
+            const camX = cam.distance * Math.cos(cam.azimuth) * Math.cos(cam.elevation);
+            const camY = cam.distance * Math.sin(cam.elevation);
+            const camZ = cam.distance * Math.sin(cam.azimuth) * Math.cos(cam.elevation);
+            const cameraPosition = [camX, camY, camZ];
+            
+            const viewMatrix = mat4.create();
+            mat4.lookAt(viewMatrix, 
+                cameraPosition,
+                [0, 1.5, 0], // Target (melihat ke tengah model)
+                [0, 1, 0]  // Vektor 'up'
+            );
+
+            this.renderer.setGlobalUniforms({
+                projectionMatrix: projectionMatrix,
+                cameraPosition: cameraPosition,
+                lightDirection: this.light.direction,
+                ambientColor: this.light.ambientColor,
+                specularColor: this.light.specularColor,
+                shininess: this.light.shininess
+            });
+
+            // --- Kirim 'now' ke model.draw untuk animasi ---
+            this.model.draw(this.renderer, viewMatrix, now);
+
+            // Minta frame berikutnya
+            requestAnimationFrame((now) => this.render(now));
+        }
+    }
+
+    // --- TITIK AWAL APLIKASI ---
+    window.onload = () => {
+        try {
+            const app = new Application('gl-canvas');
+            app.run();
+            // Jika berhasil, kembalikan teks info
+            const infoEl = document.getElementById('info');
+            if (infoEl) {
+                infoEl.textContent = "Drag to rotate camera | Scroll to zoom";
+                infoEl.style.color = "white";
+            }
+        } catch (error) {
+            console.error("Gagal menjalankan aplikasi:", error);
+            // Tampilkan error di elemen info
+            const infoEl = document.getElementById('info');
+            if (infoEl) {
+                infoEl.textContent = "Error: Gagal menjalankan aplikasi. Lihat konsol untuk detail.";
+                infoEl.style.color = "red";
+                infoEl.style.textShadow = "1px 1px 2px black";
+            }
+        }
+    };
+    
+    </script>
+</body>
+</html>
+
